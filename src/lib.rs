@@ -1,3 +1,4 @@
+use std::cmp::Ordering;
 use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
@@ -62,35 +63,31 @@ pub fn energy(dist: f64, v: &Vehicle) -> f64 {
 }
 
 pub fn greedy_first_fit(routes: &[Route], vehicles: &[Vehicle]) -> Assignment {
-    // routes: longest first
-    let mut routes_sorted: Vec<&Route> = routes.iter().collect();
-    routes_sorted.sort_by(|a, b| route_distance(b).partial_cmp(&route_distance(a)).unwrap());
+    // routes: longest first (distance cached — route_distance is pure)
+    let mut routes_sorted: Vec<(&Route, f64)> =
+        routes.iter().map(|r| (r, route_distance(r))).collect();
+    routes_sorted.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(Ordering::Equal));
 
-    // println!("{:<8} {:>10}", "Route", "Distance (km)");
-    // for route in &routes_sorted {
-    //     println!("{:<8} {:>10.2}", route.route_id, route_distance(route));
-    // }
-
-    // vehicles: most efficient first
-    let mut vehicles_sorted: Vec<&Vehicle> = vehicles.iter().collect();
-    vehicles_sorted.sort_by(|a, b| a.kwh_per_100_km.partial_cmp(&b.kwh_per_100_km).unwrap());
-
-    // println!("{:<8} {:>10}", "Vehicle", "Range");
-    // for vehicle in &vehicles_sorted {
-    //     println!("{:<8?} {:>10.2?}", vehicle.id, vehicle_range(vehicle));
-    // }
+    // vehicles: most efficient first (range cached for the fit test)
+    let mut vehicles_sorted: Vec<(&Vehicle, f64)> =
+        vehicles.iter().map(|v| (v, vehicle_range(v))).collect();
+    vehicles_sorted.sort_by(|a, b| {
+        a.0.kwh_per_100_km
+            .partial_cmp(&b.0.kwh_per_100_km)
+            .unwrap_or(Ordering::Equal)
+    });
 
     let mut used: HashSet<&str> = HashSet::with_capacity(vehicles.len());
-    let mut pairs: Vec<(String, String, f64, f64)> = Vec::with_capacity(routes_sorted.len().min(vehicles_sorted.len()));
+    let mut pairs: Vec<(String, String, f64, f64)> =
+        Vec::with_capacity(routes_sorted.len().min(vehicles_sorted.len()));
     let mut total_energy: f64 = 0.0;
 
-    for route in &routes_sorted {
-        let d = route_distance(route);
-        for v in &vehicles_sorted {
+    for &(route, d) in &routes_sorted {
+        for &(v, v_range) in &vehicles_sorted {
             if used.contains(v.id.as_str()) {
                 continue;
             }
-            if vehicle_range(v) >= d {
+            if v_range >= d {
                 used.insert(v.id.as_str());
                 let e = energy(d, v);
                 total_energy += e;
@@ -101,9 +98,14 @@ pub fn greedy_first_fit(routes: &[Route], vehicles: &[Vehicle]) -> Assignment {
     }
 
     let unused: Vec<String> = vehicles_sorted
-        .iter()
-        .map(|v| v.id.clone())
-        .filter(|id| !used.contains(id.as_str()))
+        .into_iter()
+        .filter_map(|(v, _)| {
+            if used.contains(v.id.as_str()) {
+                None
+            } else {
+                Some(v.id.clone())
+            }
+        })
         .collect();
 
     Assignment {
