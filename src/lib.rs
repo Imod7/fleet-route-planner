@@ -153,3 +153,101 @@ pub fn print_comparison(worst_case: f64, total_optimal: f64) {
     println!("Optimal : {:.3} kWh", total_optimal);
     println!("Energy saved : {:.3} kWh  ({:.1} %)", savings, pct);
 }
+
+// ------- Tests -------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture_paths() -> (String, String) {
+        let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        (
+            base.join("routes.json").to_string_lossy().into_owned(),
+            base.join("vehicles.json").to_string_lossy().into_owned(),
+        )
+    }
+
+    fn run_on_fixture() -> Assignment {
+        let (routes_path, vehicles_path) = fixture_paths();
+        let routes: RoutesFile =
+            serde_json::from_str(&std::fs::read_to_string(&routes_path).unwrap()).unwrap();
+        let vehicles: VehiclesFile =
+            serde_json::from_str(&std::fs::read_to_string(&vehicles_path).unwrap()).unwrap();
+        greedy_first_fit(&routes.routes, &vehicles.vehicles)
+    }
+
+    #[test]
+    fn route_distance_sums_the_stops() {
+        let route = Route {
+            route_id: "rT".to_string(),
+            stops: vec![
+                Stop {
+                    stop_id: "a".to_string(),
+                    distance_km: 1.8,
+                },
+                Stop {
+                    stop_id: "b".to_string(),
+                    distance_km: 5.3,
+                },
+                Stop {
+                    stop_id: "c".to_string(),
+                    distance_km: 3.1,
+                },
+                Stop {
+                    stop_id: "d".to_string(),
+                    distance_km: 2.6,
+                },
+                Stop {
+                    stop_id: "e".to_string(),
+                    distance_km: 0.7,
+                },
+            ],
+        };
+        // 1.8 + 5.3 + 3.1 + 2.6 + 0.7 == 13.5
+        assert!((route_distance(&route) - 13.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn vehicle_range_is_capacity_over_consumption() {
+        let v = Vehicle {
+            id: "vT".to_string(),
+            capacity_kwh: 15.0,
+            kwh_per_100_km: 12.0,
+        };
+        // 15.0 * 100.0 / 12.0 == 125.0
+        assert!((vehicle_range(&v) - 125.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn energy_is_distance_times_consumption_over_100() {
+        let v = Vehicle {
+            id: "vT".to_string(),
+            capacity_kwh: 50.0,
+            kwh_per_100_km: 12.0,
+        };
+        // 100.0 * 12.0 / 100.0 == 12.0
+        assert!((energy(100.0, &v) - 12.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn greedy_on_fixture_matches_golden() {
+        let assignment = run_on_fixture();
+        assert!(
+            (assignment.total_energy - 42.332).abs() < 1e-6,
+            "greedy total on the fixture drifted from the pinned golden 42.332 kWh: got {}",
+            assignment.total_energy
+        );
+    }
+
+    #[test]
+    fn greedy_leaves_the_short_vehicle_unused() {
+        let assignment = run_on_fixture();
+        // v-00003 (2 kWh, range ~11 km) covers no route, so it stays unused
+        assert!(
+            assignment.unused.iter().any(|id| id == "v-00003"),
+            "the 2 kWh vehicle should be unused, got unused = {:?}",
+            assignment.unused
+        );
+    }
+}
