@@ -62,6 +62,18 @@ pub fn energy(dist: f64, v: &Vehicle) -> f64 {
     dist * v.kwh_per_100_km / 100.0
 }
 
+/// The least efficient vehicle (highest `kwh_per_100_km`), or an error on an empty fleet.
+pub fn least_efficient(vehicles: &[Vehicle]) -> Result<&Vehicle, anyhow::Error> {
+    vehicles
+        .iter()
+        .max_by(|a, b| {
+            a.kwh_per_100_km
+                .partial_cmp(&b.kwh_per_100_km)
+                .unwrap_or(Ordering::Equal)
+        })
+        .ok_or_else(|| anyhow::anyhow!("no vehicles to evaluate"))
+}
+
 pub fn greedy_first_fit(routes: &[Route], vehicles: &[Vehicle]) -> Assignment {
     // routes: longest first (distance cached — route_distance is pure)
     let mut routes_sorted: Vec<(&Route, f64)> =
@@ -248,6 +260,20 @@ mod tests {
             assignment.unused.iter().any(|id| id == "v-00003"),
             "the 2 kWh vehicle should be unused, got unused = {:?}",
             assignment.unused
+        );
+    }
+
+    #[test]
+    fn empty_fleet_is_a_clean_error() {
+        let err = least_efficient(&[]);
+        assert!(
+            err.is_err(),
+            "an empty fleet should return a clean error, not panic"
+        );
+        assert!(
+            err.unwrap_err()
+                .to_string()
+                .contains("no vehicles to evaluate")
         );
     }
 }
