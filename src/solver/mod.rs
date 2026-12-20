@@ -8,8 +8,21 @@
 //! on read-back, leaving the real (route, vehicle) pairs in a shared `Assignment`.
 
 pub mod hungarian;
+pub mod ilp;
 
 /// Penalty far above any reachable route energy; marks an infeasible `(route,
 /// vehicle)` cell so a matching solver avoids it and a dummy absorbs the slack.
 /// Kept in `f64::MAX / 1024` so it stays finite under the O(n³) arithmetic.
 pub const BIG_M: f64 = f64::MAX / 1024.0;
+
+/// An error from an optimal-assignment solver.
+#[derive(thiserror::Error, Debug)]
+pub enum SolverError {
+    /// A route fits no vehicle: its "exactly one vehicle" constraint is
+    /// unsatisfiable.
+    #[error("no feasible assignment: route '{0}' fits no vehicle")]
+    Infeasible(String),
+    /// The solver failed to converge or returned an incomplete assignment.
+    #[error("solver did not converge: {0}")]
+    Unsolved(String),
+}

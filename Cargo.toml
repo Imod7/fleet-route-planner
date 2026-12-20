@@ -11,3 +11,8 @@ clap = { version = "4", features = ["derive"]}
 anyhow = "1"
 rand = "0.10.3"
 munkres = "0.5.2"
+thiserror = "2.0.21"
+# Independent MILP cross-check. `microlp` is a pure-Rust engine — no native build
+# (no `cmake` for HiGHS, no installed `libCbcSolver` for the default CBC) — and it
+# handles integer variables natively, so the cross-check is hermetic and CI-safe.
+good_lp = { version = "=1.16.0", default-features = false, features = ["microlp"] }
